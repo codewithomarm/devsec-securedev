@@ -1,0 +1,59 @@
+version: "3.9"
+
+# ─────────────────────────────────────────────────────────────────────────────
+# docker-compose.yml  –  secure-demo local stack
+#
+# Usage (from project root):
+#   docker compose up --build        ← first run
+#   docker compose up -d             ← subsequent runs (detached)
+#   docker compose down -v           ← stop + remove volumes
+# ─────────────────────────────────────────────────────────────────────────────
+
+services:
+
+  # ── PostgreSQL ──────────────────────────────────────────────────────────────
+  postgres:
+    image: postgres:16-alpine
+    container_name: secure-demo-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: secure_demo
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      # Schema is applied automatically on first container start
+      - ./src/main/resources/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d secure_demo"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ── Spring Boot API ─────────────────────────────────────────────────────────
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: secure-demo-api
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      # Passed into application.yml via ${} placeholders
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: secure_demo
+      DB_USER: postgres
+      DB_PASS: postgres
+      # IMPORTANT: change this secret in any non-local environment!
+      JWT_SECRET: "LocalDevSecret_ChangeMeInProduction_MinLength32!!"
+      SPRING_JPA_HIBERNATE_DDL_AUTO: validate
+    ports:
+      - "8080:8080"
+
+volumes:
+  postgres_data:
